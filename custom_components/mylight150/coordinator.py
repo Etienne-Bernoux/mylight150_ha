@@ -465,7 +465,6 @@ class Mylight150Coordinator(DataUpdateCoordinator[dict[str, Any]]):
 
         total: dict[str, Any] = {}
         for key in ENERGY_TOTAL_MB_KEYS:
-            _safe_get(self._totals, key)
             new_value = self._totals.get(key) + _safe_get(
                 yearly_values, key, default=0.0
             )
