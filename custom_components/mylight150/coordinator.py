@@ -132,6 +132,9 @@ class Mylight150Coordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._has_sunflex: bool = False  # Sunflex
         # Equipment codes with their own consumption endpoint, by equipment type
         self._equipment_codes: dict[str, str] = {}
+        # API calls made and succeeded during the current refresh
+        self._calls = 0
+        self._successes = 0
 
         super().__init__(
             hass,
@@ -152,6 +155,8 @@ class Mylight150Coordinator(DataUpdateCoordinator[dict[str, Any]]):
         )
 
         data: dict[str, Any] = {}
+        self._calls = 0
+        self._successes = 0
 
         # Updates to be done only at first refresh of the day
         if is_first_refresh_of_day:
@@ -217,17 +222,24 @@ class Mylight150Coordinator(DataUpdateCoordinator[dict[str, Any]]):
         if self._options_loaded and self._pricing_data:
             self._last_refresh_date = dt_util.now().date()
 
+        # Every call failed: mylight150 is down, show the sensors as unavailable
+        if self._calls and not self._successes:
+            raise UpdateFailed(f"All {self._calls} mylight150 API calls failed")
+
         return data
 
     # Single place to call the API and handle its errors
     async def _async_fetch(self, endpoint: str, label: str) -> Any | None:
         """Call an API endpoint and return its data, or None if the call failed."""
+        self._calls += 1
         try:
-            return await self.api.async_call_api(endpoint)
+            data = await self.api.async_call_api(endpoint)
         except API_ERRORS as err:
             _LOGGER.warning("Error while retrieving %s.", label)
             _LOGGER.debug("Error while retrieving %s: %s", label, err)
             return None
+        self._successes += 1
+        return data
 
     # Load persistent data for long term persistency
     async def async_load_persistent_data(self) -> None:
