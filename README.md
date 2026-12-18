@@ -34,7 +34,7 @@ Sinon, vous pouvez installer manuellement l'intégration en copiant les fichiers
 1. Ouvrez le répertoire de configuration de votre installation **Home Assistant**.
 2. Si vous n'avez pas de répertoire `custom_components`, créez-le.
 3. Dans le répertoire `custom_components`, créez un nouveau répertoire nommé `mylight150`.
-4. Copiez tous les fichiers du répertoire `custom_components/mylight150_ha/` de ce dépôt dans le répertoire `mylight150`.
+4. Copiez tous les fichiers du répertoire `custom_components/mylight150/` de ce dépôt dans le répertoire `mylight150`.
 5. Redémarrez Home Assistant.
 6. Ajoutez l'intégration à Home Assistant (voir **Configuration**).
 
