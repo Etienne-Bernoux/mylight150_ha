@@ -130,6 +130,8 @@ class Mylight150Coordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._has_pricing_hphc: bool = False  # Pricing HPHC
         self._has_waterheater: bool = False  # Water Heater
         self._has_sunflex: bool = False  # Sunflex
+        # Equipment codes with their own consumption endpoint, by equipment type
+        self._equipment_codes: dict[str, str] = {}
 
         super().__init__(
             hass,
@@ -370,9 +372,17 @@ class Mylight150Coordinator(DataUpdateCoordinator[dict[str, Any]]):
                 self._has_evcharger = False
                 self._has_heatpump = False
                 self._has_waterheater = False
+                self._equipment_codes = {}
 
                 for equipment in equipments:
                     equipment_type = equipment.get("equipmentType")
+                    equipment_code = equipment.get("equipmentCode")
+                    has_consumption = any(
+                        link.get("rel") == "consumption"
+                        for link in equipment.get("links", [])
+                    )
+                    if equipment_type and equipment_code and has_consumption:
+                        self._equipment_codes[equipment_type] = equipment_code
 
                     if equipment_type and equipment_type == "evCharger":
                         self._has_evcharger = True
@@ -385,6 +395,7 @@ class Mylight150Coordinator(DataUpdateCoordinator[dict[str, Any]]):
             self._has_evcharger = False
             self._has_heatpump = False
             self._has_waterheater = False
+            self._equipment_codes = {}
 
         _LOGGER.debug(
             "Current options detected: MSP=%s, EV Charger=%s, Heat pump=%s, Water Heater=%s",
@@ -702,20 +713,48 @@ class Mylight150Coordinator(DataUpdateCoordinator[dict[str, Any]]):
             CONF_ENERGY_CONSO_FROM_GRID: _src(breakdown, "sources", "grid"),
         }
         if self._has_msp:
-            if self._has_evcharger:
-                parsed[CONF_ENERGY_OPTION_EVCHARGER] = _src(
-                    breakdown, "equipments", "evCharger"
+            equipment_options = (
+                (self._has_evcharger, "evCharger", CONF_ENERGY_OPTION_EVCHARGER),
+                (self._has_heatpump, "heatPump", CONF_ENERGY_OPTION_HEATPUMP),
+                (self._has_waterheater, "waterHeater", CONF_ENERGY_OPTION_WATERHEATER),
+            )
+            for has_equipment, equipment_type, key in equipment_options:
+                if not has_equipment:
+                    continue
+                # The global breakdown can file the equipment under "other":
+                # its own endpoint is the reference when it answers
+                energy = await self._async_get_equipment_energy_day(
+                    equipment_type, start_date
                 )
-            if self._has_heatpump:
-                parsed[CONF_ENERGY_OPTION_HEATPUMP] = _src(
-                    breakdown, "equipments", "heatPump"
-                )
-            if self._has_waterheater:
-                parsed[CONF_ENERGY_OPTION_WATERHEATER] = _src(
-                    breakdown, "equipments", "waterHeater"
+                parsed[key] = (
+                    energy
+                    if energy is not None
+                    else _src(breakdown, "equipments", equipment_type)
                 )
 
         return parsed
+
+    # Fetch the energy of one equipment for a given date from its own consumption endpoint
+    async def _async_get_equipment_energy_day(
+        self, equipment_type: str, day: str
+    ) -> float | None:
+        """Energy of the equipment for the day, or None if not available."""
+        equipment_code = self._equipment_codes.get(equipment_type)
+        if not equipment_code:
+            return None
+
+        # Daily aggregation is refused by the API: read the week holding the day
+        data = await self._async_fetch(
+            f"/v3/consumption/{equipment_code}?aggregation=Week&date={day}",
+            f"{equipment_type} energy data",
+        )
+        if data is None:
+            return None
+
+        for item in _safe_get(data, "breakdown", "series", default=[]) or []:
+            if item.get("date") == day:
+                return _safe_get(item, "value", "total", "energy", default=None)
+        return None
 
     # Fetch instant data of all equipments (evCharger, waterHeater, heatPump)
     async def _async_update_equipment_data(self) -> dict[str, Any]:
