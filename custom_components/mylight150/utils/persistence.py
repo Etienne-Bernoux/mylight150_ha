@@ -9,7 +9,9 @@ from typing import Any
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.storage import Store
 
-STORAGE_KEY = "mylight150_past_energies"
+STORAGE_KEY = (
+    "mylight150_past_energies"  # one file per config entry, suffixed with its id
+)
 STORAGE_VERSION = 1
 
 # Bookkeeping entries live in the same storage, under keys starting with "_".
@@ -20,14 +22,25 @@ _LAST_YEAR = "_last_closed_year_mb_energies"  # int: last year added to the MyBa
 class PersistentTotals:
     """Cumulative counters kept in storage, with the bookkeeping to close periods."""
 
-    def __init__(self, hass: HomeAssistant) -> None:
-        self._store: Store[dict[str, Any]] = Store(hass, STORAGE_VERSION, STORAGE_KEY)
+    def __init__(self, hass: HomeAssistant, entry_id: str) -> None:
+        self._store: Store[dict[str, Any]] = Store(
+            hass, STORAGE_VERSION, f"{STORAGE_KEY}_{entry_id}"
+        )
+        # File shared by every account in earlier versions, moved to the first one loaded
+        self._legacy_store: Store[dict[str, Any]] = Store(
+            hass, STORAGE_VERSION, STORAGE_KEY
+        )
         self._data: dict[str, Any] = {}
 
     # Load storage file to fullfil dictionary
     async def async_load(self) -> None:
         """Load the file at startup (empty if it does not exist yet)."""
         stored = await self._store.async_load()
+        if not stored:
+            stored = await self._legacy_store.async_load()
+            if stored:
+                await self._store.async_save(stored)
+                await self._legacy_store.async_remove()
         self._data = dict(stored) if stored else {}
 
     # Save dictionary data to storage file

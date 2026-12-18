@@ -9,7 +9,7 @@ from typing import Any
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
-from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
+from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
 from requests.exceptions import JSONDecodeError, RequestException
 
@@ -113,7 +113,7 @@ class Mylight150Coordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.api = api
         self._last_refresh_date: date | None = None
         # Long term persistency: cumulative counters + closed periods bookkeeping
-        self._totals = PersistentTotals(hass)
+        self._totals = PersistentTotals(hass, entry.entry_id)
         self.hphc_schedule: list[dict] = []
         self._pricing_data: dict[str, Any] = {}
         self._options_loaded: bool = False
@@ -130,6 +130,11 @@ class Mylight150Coordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._has_pricing_hphc: bool = False  # Pricing HPHC
         self._has_waterheater: bool = False  # Water Heater
         self._has_sunflex: bool = False  # Sunflex
+        # Equipment codes with their own consumption endpoint, by equipment type
+        self._equipment_codes: dict[str, str] = {}
+        # API calls made and succeeded during the current refresh
+        self._calls = 0
+        self._successes = 0
 
         super().__init__(
             hass,
@@ -141,7 +146,7 @@ class Mylight150Coordinator(DataUpdateCoordinator[dict[str, Any]]):
     # Cyclic refresh every N minutes from configflow
     async def _async_update_data(self) -> dict[str, Any]:
         """Cyclic refresh every N minutes from config."""
-        _LOGGER.info("Coordinator starts retrieving data")
+        _LOGGER.debug("Coordinator starts retrieving data")
 
         # Determines if this is the first refresh of the day to update pricing data and persistency
         is_first_refresh_of_day = (
@@ -150,10 +155,12 @@ class Mylight150Coordinator(DataUpdateCoordinator[dict[str, Any]]):
         )
 
         data: dict[str, Any] = {}
+        self._calls = 0
+        self._successes = 0
 
         # Updates to be done only at first refresh of the day
         if is_first_refresh_of_day:
-            _LOGGER.info(
+            _LOGGER.debug(
                 "First refresh of the day detected. Updating non frequent data."
             )
             # Update pricing type and schedule in persistent data and config entry
@@ -165,6 +172,9 @@ class Mylight150Coordinator(DataUpdateCoordinator[dict[str, Any]]):
             parsed_data = await self._async_update_options_data()
             if parsed_data:
                 data.update(parsed_data)
+            # Sensors are created from the options at setup: never set up without them
+            if not self._options_loaded and self.data is None:
+                raise UpdateFailed("Account options not available yet")
         else:
             data.update(self._pricing_data)
             parsed_data = await self._async_update_options_sensors()
@@ -212,17 +222,24 @@ class Mylight150Coordinator(DataUpdateCoordinator[dict[str, Any]]):
         if self._options_loaded and self._pricing_data:
             self._last_refresh_date = dt_util.now().date()
 
+        # Every call failed: mylight150 is down, show the sensors as unavailable
+        if self._calls and not self._successes:
+            raise UpdateFailed(f"All {self._calls} mylight150 API calls failed")
+
         return data
 
     # Single place to call the API and handle its errors
     async def _async_fetch(self, endpoint: str, label: str) -> Any | None:
         """Call an API endpoint and return its data, or None if the call failed."""
+        self._calls += 1
         try:
-            return await self.api.async_call_api(endpoint)
+            data = await self.api.async_call_api(endpoint)
         except API_ERRORS as err:
             _LOGGER.warning("Error while retrieving %s.", label)
             _LOGGER.debug("Error while retrieving %s: %s", label, err)
             return None
+        self._successes += 1
+        return data
 
     # Load persistent data for long term persistency
     async def async_load_persistent_data(self) -> None:
@@ -370,9 +387,17 @@ class Mylight150Coordinator(DataUpdateCoordinator[dict[str, Any]]):
                 self._has_evcharger = False
                 self._has_heatpump = False
                 self._has_waterheater = False
+                self._equipment_codes = {}
 
                 for equipment in equipments:
                     equipment_type = equipment.get("equipmentType")
+                    equipment_code = equipment.get("equipmentCode")
+                    has_consumption = any(
+                        link.get("rel") == "consumption"
+                        for link in equipment.get("links", [])
+                    )
+                    if equipment_type and equipment_code and has_consumption:
+                        self._equipment_codes[equipment_type] = equipment_code
 
                     if equipment_type and equipment_type == "evCharger":
                         self._has_evcharger = True
@@ -385,6 +410,7 @@ class Mylight150Coordinator(DataUpdateCoordinator[dict[str, Any]]):
             self._has_evcharger = False
             self._has_heatpump = False
             self._has_waterheater = False
+            self._equipment_codes = {}
 
         _LOGGER.debug(
             "Current options detected: MSP=%s, EV Charger=%s, Heat pump=%s, Water Heater=%s",
@@ -439,7 +465,6 @@ class Mylight150Coordinator(DataUpdateCoordinator[dict[str, Any]]):
 
         total: dict[str, Any] = {}
         for key in ENERGY_TOTAL_MB_KEYS:
-            _safe_get(self._totals, key)
             new_value = self._totals.get(key) + _safe_get(
                 yearly_values, key, default=0.0
             )
@@ -702,20 +727,48 @@ class Mylight150Coordinator(DataUpdateCoordinator[dict[str, Any]]):
             CONF_ENERGY_CONSO_FROM_GRID: _src(breakdown, "sources", "grid"),
         }
         if self._has_msp:
-            if self._has_evcharger:
-                parsed[CONF_ENERGY_OPTION_EVCHARGER] = _src(
-                    breakdown, "equipments", "evCharger"
+            equipment_options = (
+                (self._has_evcharger, "evCharger", CONF_ENERGY_OPTION_EVCHARGER),
+                (self._has_heatpump, "heatPump", CONF_ENERGY_OPTION_HEATPUMP),
+                (self._has_waterheater, "waterHeater", CONF_ENERGY_OPTION_WATERHEATER),
+            )
+            for has_equipment, equipment_type, key in equipment_options:
+                if not has_equipment:
+                    continue
+                # The global breakdown can file the equipment under "other":
+                # its own endpoint is the reference when it answers
+                energy = await self._async_get_equipment_energy_day(
+                    equipment_type, start_date
                 )
-            if self._has_heatpump:
-                parsed[CONF_ENERGY_OPTION_HEATPUMP] = _src(
-                    breakdown, "equipments", "heatPump"
-                )
-            if self._has_waterheater:
-                parsed[CONF_ENERGY_OPTION_WATERHEATER] = _src(
-                    breakdown, "equipments", "waterHeater"
+                parsed[key] = (
+                    energy
+                    if energy is not None
+                    else _src(breakdown, "equipments", equipment_type)
                 )
 
         return parsed
+
+    # Fetch the energy of one equipment for a given date from its own consumption endpoint
+    async def _async_get_equipment_energy_day(
+        self, equipment_type: str, day: str
+    ) -> float | None:
+        """Energy of the equipment for the day, or None if not available."""
+        equipment_code = self._equipment_codes.get(equipment_type)
+        if not equipment_code:
+            return None
+
+        # Daily aggregation is refused by the API: read the week holding the day
+        data = await self._async_fetch(
+            f"/v3/consumption/{equipment_code}?aggregation=Week&date={day}",
+            f"{equipment_type} energy data",
+        )
+        if data is None:
+            return None
+
+        for item in _safe_get(data, "breakdown", "series", default=[]) or []:
+            if item.get("date") == day:
+                return _safe_get(item, "value", "total", "energy", default=None)
+        return None
 
     # Fetch instant data of all equipments (evCharger, waterHeater, heatPump)
     async def _async_update_equipment_data(self) -> dict[str, Any]:

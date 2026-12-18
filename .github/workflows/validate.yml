@@ -67,3 +67,18 @@ jobs:
         run: pip install mypy types-requests homeassistant
       - name: Run Mypy
         run: mypy custom_components/mylight150
+
+  pytest:
+    name: "Pytest"
+    runs-on: "ubuntu-26.04"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+      - name: Setup Python 3.14
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+      - name: Install dependencies
+        run: pip install -r requirements_test.txt
+      - name: Run tests
+        run: pytest
