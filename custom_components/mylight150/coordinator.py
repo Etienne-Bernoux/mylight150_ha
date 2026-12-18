@@ -113,7 +113,7 @@ class Mylight150Coordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.api = api
         self._last_refresh_date: date | None = None
         # Long term persistency: cumulative counters + closed periods bookkeeping
-        self._totals = PersistentTotals(hass)
+        self._totals = PersistentTotals(hass, entry.entry_id)
         self.hphc_schedule: list[dict] = []
         self._pricing_data: dict[str, Any] = {}
         self._options_loaded: bool = False
