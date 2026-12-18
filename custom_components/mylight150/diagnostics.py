@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-from homeassistant.components.diagnostics import async_redact_data
+from homeassistant.components.diagnostics import REDACTED, async_redact_data
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
@@ -24,6 +24,7 @@ TO_REDACT = {
     CONF_USERNAME,
     "entry_id",
     "installation_code",
+    "installationCode",
     "refresh_token",
     "title",
 }
@@ -181,7 +182,7 @@ async def _async_fetch_diagnostic_endpoints(
                 href = link.get("href", "")
                 installation_code = href.rstrip("/").split("/")[-1]
                 if installation_code:
-                    _LOGGER.debug("Installation code '%s' found.", installation_code)
+                    _LOGGER.debug("Installation code found.")
     except Exception as err:  # noqa: BLE001
         _LOGGER.debug("Error while retrieving installation code: %s", err)
 
@@ -205,4 +206,18 @@ async def _async_fetch_diagnostic_endpoints(
             _LOGGER.debug("Error on requesting: %s", async_redact_data(err, TO_REDACT))
 
     results = async_redact_data(results, TO_REDACT)
+    # The code also appears in links and error messages: mask it everywhere
+    if installation_code != "unknown":
+        results = _mask(results, installation_code)
     return results
+
+
+def _mask(value: Any, secret: str) -> Any:
+    """Replace every occurrence of secret in the strings of a nested structure."""
+    if isinstance(value, str):
+        return value.replace(secret, REDACTED)
+    if isinstance(value, dict):
+        return {key: _mask(item, secret) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_mask(item, secret) for item in value]
+    return value
