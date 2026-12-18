@@ -9,7 +9,7 @@ from typing import Any
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
-from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
+from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
 from requests.exceptions import JSONDecodeError, RequestException
 
@@ -167,6 +167,9 @@ class Mylight150Coordinator(DataUpdateCoordinator[dict[str, Any]]):
             parsed_data = await self._async_update_options_data()
             if parsed_data:
                 data.update(parsed_data)
+            # Sensors are created from the options at setup: never set up without them
+            if not self._options_loaded and self.data is None:
+                raise UpdateFailed("Account options not available yet")
         else:
             data.update(self._pricing_data)
             parsed_data = await self._async_update_options_sensors()
