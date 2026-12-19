@@ -18,10 +18,10 @@ Feature: Adding and changing an account
       | an unreachable server   | cannot_connect      |
       | an unexpected error     | unexpected          |
 
-  Scenario: The same account cannot be added twice
+  Scenario: Only one account can be added
     Given the account "user@example.com" is already added
-    When the user adds the account "USER@example.com" with the password "secret"
-    Then the flow stops with "already_configured"
+    When the user adds the account "other@example.com" with the password "secret"
+    Then the flow stops with "single_instance_allowed"
 
   Scenario: The user changes the password
     Given a MySmartBattery account
