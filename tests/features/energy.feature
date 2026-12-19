@@ -56,17 +56,20 @@ Feature: Long-term energy counters
     Then the sensor "energy_prod_from_solar" is 2.0
 
   Scenario: Production and consumption are split by destination and source
+    The solar energy used at home is a destination of the production: the
+    consumption sources of MyLight150 leave it out.
+
     Given a MySmartBattery account
     And the API answers "/v3/production" with:
       """
       {"breakdown": {"total": 6.0, "destination": [
+        {"type": "selfConsumption", "measure": {"energy": 2.0}},
         {"type": "virtualBattery", "measure": {"energy": 2.5}},
         {"type": "injection", "measure": {"energy": 1.5}}]}}
       """
     And the API answers "/v3/consumption" with:
       """
-      {"breakdown": {"total": {"energy": 7.0}, "sources": {"energies": [
-        {"type": "selfConsumption", "measure": {"energy": 2.0}},
+      {"breakdown": {"total": {"energy": 5.0}, "sources": {"energies": [
         {"type": "virtualBattery", "measure": {"energy": 1.0}},
         {"type": "grid", "measure": {"energy": 4.0}}]}}}
       """
