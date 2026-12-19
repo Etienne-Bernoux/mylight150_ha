@@ -24,6 +24,7 @@ Energy board can be feed by all informations from sensors.
 There are two ways this integration can be installed into [Home Assistant](https://www.home-assistant.io).
 
 The easiest and recommended way is to install the integration using the [Marketplace](https://www.home-assistant.io/integrations/marketplace/), which makes future updates easy to track and install.
+
 [![Open your Home Assistant instance and open a repository in the Marketplace.](https://my.home-assistant.io/badges/marketplace_repository.svg)][marketplace]
 
 Alternatively, installation can be done manually by copying the files in this repository into the `custom_components` directory in the Home Assistant configuration directory:

@@ -26,6 +26,7 @@ Il existe deux méthodes pour installer cette intégration dans [Home Assistant]
 
 ### Méthode recommandée : Via le Marketplace
 La méthode la plus simple et recommandée est d'utiliser le [Marketplace](https://www.home-assistant.io/integrations/marketplace/)), qui facilite le suivi et l'installation des mises à jour futures.
+
 [![Ouvre votre instance de Home Assistant et ouvre la page de l'intégration dans le Marketplace.](https://my.home-assistant.io/badges/marketplace_repository.svg)][marketplace]
 
 ### Méthode manuelle
