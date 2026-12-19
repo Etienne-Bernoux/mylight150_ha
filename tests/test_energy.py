@@ -29,7 +29,7 @@ def _store(hass_storage: dict[str, Any], key: str) -> dict[str, Any]:
 
 
 def _entry_store(hass_storage: dict[str, Any], config_entry) -> dict[str, Any]:
-    return _store(hass_storage, f"{STORAGE_KEY}_{config_entry.entry_id}")
+    return _store(hass_storage, STORAGE_KEY)
 
 
 @given(parsers.parse("the solar production of {day} is {energy:g} kWh"))
@@ -59,21 +59,13 @@ def _year_closed_up_to(hass_storage: dict[str, Any], config_entry, year: int) ->
     assert _entry_store(hass_storage, config_entry)[LAST_YEAR] == year
 
 
-@given(parsers.parse('the account "{account}" counted {energy:g} kWh of consumption'))
-def _counted(hass: HomeAssistant, account: str, energy: float) -> None:
-    totals = PersistentTotals(hass, account)
-    run(hass, totals.async_load())
-    totals.append_values({CONF_ENERGY_CONSUMPTION: energy}, [CONF_ENERGY_CONSUMPTION])
-    run(hass, totals.async_save())
-
-
 @given(
     parsers.parse(
-        "the shared file of an older version holds {energy:g} kWh of consumption"
+        'the file of the account "{account}" from an older version holds {energy:g} kWh of consumption'
     )
 )
-def _legacy(hass_storage: dict[str, Any], energy: float) -> None:
-    store = _store(hass_storage, STORAGE_KEY)
+def _legacy(hass_storage: dict[str, Any], account: str, energy: float) -> None:
+    store = _store(hass_storage, f"{STORAGE_KEY}_{account}")
     store[CONF_ENERGY_CONSUMPTION] = energy
     store[LAST_DAY] = date(2026, 12, 17).isoformat()
 
@@ -92,7 +84,10 @@ def _has(totals: PersistentTotals, energy: float) -> None:
     assert totals.get(CONF_ENERGY_CONSUMPTION) == energy
 
 
-@then("the shared file is deleted")
-def _legacy_deleted(hass_storage: dict[str, Any], totals: PersistentTotals) -> None:
-    assert STORAGE_KEY not in hass_storage
+@then(parsers.parse('the file of the account "{account}" is deleted'))
+def _legacy_deleted(
+    hass_storage: dict[str, Any], totals: PersistentTotals, account: str
+) -> None:
+    assert f"{STORAGE_KEY}_{account}" not in hass_storage
+    assert STORAGE_KEY in hass_storage
     assert str(totals.last_closed_day_msb_energies) == "2026-12-17"

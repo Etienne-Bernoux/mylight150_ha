@@ -108,13 +108,8 @@ Feature: Long-term energy counters
     When the integration is set up
     Then the yearly counters are closed up to 2024
 
-  Scenario: Two accounts keep their counters apart
-    Given the account "first" counted 12.0 kWh of consumption
-    When the account "second" loads its counters
-    Then the account "second" has 0.0 kWh of consumption
-
-  Scenario: The counters of the shared file of an older version are kept
-    Given the shared file of an older version holds 42.0 kWh of consumption
+  Scenario: The counters of the per account file of an older version are kept
+    Given the file of the account "first" from an older version holds 42.0 kWh of consumption
     When the account "first" loads its counters
     Then the account "first" has 42.0 kWh of consumption
-    And the shared file is deleted
+    And the file of the account "first" is deleted
