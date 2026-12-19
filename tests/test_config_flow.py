@@ -177,7 +177,7 @@ def _options(hass: HomeAssistant, config_entry: MockConfigEntry, minutes: int) -
 @given(parsers.parse('the installation code is "{code}"'))
 def _code(fake_api: FakeApi, code: str) -> None:
     fake_api.responses["/v2"] = {
-        "links": [{"rel": "installation", "href": f"/v2/installations/{code}/"}]
+        "links": [{"rel": "installation", "href": f"/me/v2/installations/{code}"}]
     }
 
 
