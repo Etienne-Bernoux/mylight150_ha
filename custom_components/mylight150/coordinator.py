@@ -694,6 +694,7 @@ class Mylight150Coordinator(DataUpdateCoordinator[dict[str, Any]]):
 
         return {
             CONF_ENERGY_PROD_FROM_SOLAR: breakdown.get("total", 0.0),
+            CONF_ENERGY_CONSO_FROM_SOLAR: _dest(breakdown, "selfConsumption"),
             CONF_ENERGY_PROD_TO_MSB: _dest(breakdown, "virtualBattery"),
             CONF_ENERGY_PROD_TO_GRID: _dest(breakdown, "injection"),
         }
@@ -722,7 +723,6 @@ class Mylight150Coordinator(DataUpdateCoordinator[dict[str, Any]]):
             CONF_ENERGY_CONSUMPTION: _safe_get(
                 breakdown, "total", "energy", default=0.0
             ),
-            CONF_ENERGY_CONSO_FROM_SOLAR: _src(breakdown, "sources", "selfConsumption"),
             CONF_ENERGY_CONSO_FROM_MSB: _src(breakdown, "sources", "virtualBattery"),
             CONF_ENERGY_CONSO_FROM_GRID: _src(breakdown, "sources", "grid"),
         }
