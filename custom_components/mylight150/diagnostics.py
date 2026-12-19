@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from typing import Any
 
 from homeassistant.components.diagnostics import REDACTED, async_redact_data
@@ -23,8 +24,6 @@ TO_REDACT = {
     CONF_PASSWORD,
     CONF_USERNAME,
     "entry_id",
-    "installation_code",
-    "installationCode",
     "refresh_token",
     "title",
 }
@@ -164,20 +163,6 @@ async def _async_fetch_diagnostic_endpoints(
     """Call each endpoint in DIAGNOSTIC_ENDPOINTS and return the results."""
     results: dict[str, Any] = {}
 
-    # The /v2 links carry the installation code: find it to mask it
-    installation_code = "unknown"
-    try:
-        v2_data = await coordinator.api.async_call_api("/v2")
-        # Searching for "installation" link
-        for link in v2_data.get("links", []):
-            if link.get("rel") == "installation":
-                href = link.get("href", "")
-                installation_code = href.rstrip("/").split("/")[-1]
-                if installation_code:
-                    _LOGGER.debug("Installation code found.")
-    except Exception as err:  # noqa: BLE001
-        _LOGGER.debug("Error while retrieving installation code: %s", err)
-
     for key, endpoint in DIAGNOSTIC_ENDPOINTS:
         # Replace the {last_year} and {current_year} placeholders with actual years
         if endpoint.find("{last_year}") != -1:
@@ -189,21 +174,39 @@ async def _async_fetch_diagnostic_endpoints(
             results[key] = await coordinator.api.async_call_api(endpoint)
         except Exception as err:  # noqa: BLE001
             results[key] = {"error": str(err)}
-            _LOGGER.debug("Error on requesting: %s", async_redact_data(err, TO_REDACT))
+            message = str(err)
+            if code := _extract_installation_code(results):
+                message = _redact_text(message, code)
+            _LOGGER.debug("Error on requesting %s: %s", key, message)
 
     results = async_redact_data(results, TO_REDACT)
-    # The code also appears in links and error messages: mask it everywhere
-    if installation_code != "unknown":
-        results = _mask(results, installation_code)
+
+    # Hide the installation code (still needed by the API, only masked here)
+    if code := _extract_installation_code(results):
+        results = _redact_text(results, code)
     return results
 
 
-def _mask(value: Any, secret: str) -> Any:
-    """Replace every occurrence of secret in the strings of a nested structure."""
-    if isinstance(value, str):
-        return value.replace(secret, REDACTED)
-    if isinstance(value, dict):
-        return {key: _mask(item, secret) for key, item in value.items()}
-    if isinstance(value, list):
-        return [_mask(item, secret) for item in value]
-    return value
+def _extract_installation_code(endpoints: dict[str, Any]) -> str | None:
+    """Find the installation code in the rel=installation link of /v2."""
+    v2 = endpoints.get("v2")
+    links = v2.get("links") if isinstance(v2, dict) else None
+    if not isinstance(links, list):
+        return None
+    for link in links:
+        if isinstance(link, dict) and link.get("rel") == "installation":
+            match = re.search(r"/installations/([^/?#]+)$", str(link.get("href", "")))
+            if match:
+                return match.group(1)
+    return None
+
+
+def _redact_text(obj: Any, text: str) -> Any:
+    """Recursively replace `text` by REDACTED in all strings (keys and values)."""
+    if isinstance(obj, str):
+        return obj.replace(text, REDACTED)
+    if isinstance(obj, dict):
+        return {_redact_text(k, text): _redact_text(v, text) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [_redact_text(v, text) for v in obj]
+    return obj
