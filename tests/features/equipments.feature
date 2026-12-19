@@ -12,12 +12,20 @@ Feature: Equipments driven by MySmartPilot
     And the sensor "waterHeater_mode" shows "eco"
     And the option "option_waterheater" is on
 
-  Scenario: The global report is used when the equipment endpoint fails
+  Scenario: A global report that lists the equipment needs no extra request
     Given a water heater "waterHeater03" in mode "eco"
-    And the API fails on "/v3/consumption/waterHeater03"
+    And the water heater "waterHeater03" used 9.92 kWh on 2026-12-18
+    And it is 2026-12-18 10:00 in France
     And the global report gives 4.5 kWh to the water heater
     When the integration is set up
     Then the sensor "energy_option_waterheater" is 4.5
+    And the API was not called on "/v3/consumption/waterHeater03"
+
+  Scenario: An outage of the equipment endpoint shows no energy
+    Given a water heater "waterHeater03" in mode "eco"
+    And the API fails on "/v3/consumption/waterHeater03"
+    When the integration is set up
+    Then the sensor "energy_option_waterheater" is 0
 
   Scenario: An equipment without consumption link uses the global report
     Given a water heater "waterHeater03" without consumption link

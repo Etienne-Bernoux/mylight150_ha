@@ -9,9 +9,7 @@ from typing import Any
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.storage import Store
 
-STORAGE_KEY = (
-    "mylight150_past_energies"  # one file per config entry, suffixed with its id
-)
+STORAGE_KEY = "mylight150_past_energies"
 STORAGE_VERSION = 1
 
 # Bookkeeping entries live in the same storage, under keys starting with "_".
@@ -23,12 +21,10 @@ class PersistentTotals:
     """Cumulative counters kept in storage, with the bookkeeping to close periods."""
 
     def __init__(self, hass: HomeAssistant, entry_id: str) -> None:
-        self._store: Store[dict[str, Any]] = Store(
-            hass, STORAGE_VERSION, f"{STORAGE_KEY}_{entry_id}"
-        )
-        # File shared by every account in earlier versions, moved to the first one loaded
+        self._store: Store[dict[str, Any]] = Store(hass, STORAGE_VERSION, STORAGE_KEY)
+        # Per account file of earlier fork versions, moved back to the shared one
         self._legacy_store: Store[dict[str, Any]] = Store(
-            hass, STORAGE_VERSION, STORAGE_KEY
+            hass, STORAGE_VERSION, f"{STORAGE_KEY}_{entry_id}"
         )
         self._data: dict[str, Any] = {}
 
