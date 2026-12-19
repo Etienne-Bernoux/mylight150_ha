@@ -735,10 +735,18 @@ class Mylight150Coordinator(DataUpdateCoordinator[dict[str, Any]]):
             for has_equipment, equipment_type, key in equipment_options:
                 if not has_equipment:
                     continue
-                # The global breakdown can file the equipment under "other":
-                # its own endpoint is the reference when it answers
-                energy = await self._async_get_equipment_energy_day(
-                    equipment_type, start_date
+                listed = any(
+                    item.get("type") == equipment_type
+                    for item in _safe_get(
+                        breakdown, "equipments", "energies", default=[]
+                    )
+                )
+                energy = (
+                    None
+                    if listed
+                    else await self._async_get_equipment_energy_day(
+                        equipment_type, start_date
+                    )
                 )
                 parsed[key] = (
                     energy
