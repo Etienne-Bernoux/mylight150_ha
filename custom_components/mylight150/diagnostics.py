@@ -35,9 +35,6 @@ DIAGNOSTIC_ENDPOINTS: list[tuple[str, str]] = [
     ("root", "/"),
     ("v2", "/v2"),
     ("v3", "/v3"),
-    ("v2_installation", "/v2/installations/{code}"),
-    ("v2_installation_detail", "/v2/installations/{code}/Detail"),
-    ("v2_installation_home", "/v2/installations/{code}/home"),
     ("v3_contract", "/v3/contract"),
     ("v3_contract_energy-pricing", "/v3/contract/energy-pricing"),
     ("v3_contract_activation_tracking", "/v3/contract-activation-tracking"),
@@ -81,11 +78,6 @@ DIAGNOSTIC_ENDPOINTS: list[tuple[str, str]] = [
     ("v3_measures", "/v3/measures"),
     ("v3_measures_series", "/v3/measures/series"),
     ### Piloted Equipment (Heat pump, water heater, etc.)
-    ("v2_equipments", "/v2/installations/{code}/equipments"),
-    (
-        "v2_electricalVehicle10",
-        "/v2/installations/{code}/home?evCharger=electricalVehicle10&msb=msb01",
-    ),
     ("v3_equipments", "/v3/equipments"),
     ("v3_equipments_hvacAirToWater05", "/v3/equipments/hvacAirToWater05/heatPump"),
     (
@@ -172,7 +164,7 @@ async def _async_fetch_diagnostic_endpoints(
     """Call each endpoint in DIAGNOSTIC_ENDPOINTS and return the results."""
     results: dict[str, Any] = {}
 
-    # Retrieve installation code from/for /v2 endpoint
+    # The /v2 links carry the installation code: find it to mask it
     installation_code = "unknown"
     try:
         v2_data = await coordinator.api.async_call_api("/v2")
@@ -187,12 +179,6 @@ async def _async_fetch_diagnostic_endpoints(
         _LOGGER.debug("Error while retrieving installation code: %s", err)
 
     for key, endpoint in DIAGNOSTIC_ENDPOINTS:
-        # Replace the {code} placeholder with the actual installation code
-        if endpoint.find("{code}") != -1:
-            if installation_code == "unknown":
-                results[key] = {"error": "Installation code not available"}
-                continue
-            endpoint = endpoint.replace("{code}", installation_code)
         # Replace the {last_year} and {current_year} placeholders with actual years
         if endpoint.find("{last_year}") != -1:
             endpoint = endpoint.replace("{last_year}", str(dt_util.now().year - 1))

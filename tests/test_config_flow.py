@@ -68,6 +68,8 @@ def _add(
         hass,
         hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_USER}),
     )
+    if result["type"] == "abort":
+        return result
     return run(
         hass,
         hass.config_entries.flow.async_configure(
@@ -174,7 +176,6 @@ def _options(hass: HomeAssistant, config_entry: MockConfigEntry, minutes: int) -
 
 @given(parsers.parse('the installation code is "{code}"'))
 def _code(fake_api: FakeApi, code: str) -> None:
-    fake_api.responses["/v2/installations/"] = {"installationCode": code}
     fake_api.responses["/v2"] = {
         "links": [{"rel": "installation", "href": f"/v2/installations/{code}/"}]
     }
@@ -192,9 +193,4 @@ def _not_in(diagnostics: dict[str, Any], text: str) -> None:
 
 @then(parsers.parse('the diagnostics show the endpoint "{key}"'))
 def _shown(diagnostics: dict[str, Any], key: str) -> None:
-    assert "installationCode" in diagnostics["api_endpoints"][key]
-
-
-@then(parsers.parse('the diagnostics report "{error}" for "{key}"'))
-def _reported(diagnostics: dict[str, Any], error: str, key: str) -> None:
-    assert diagnostics["api_endpoints"][key] == {"error": error}
+    assert "links" in diagnostics["api_endpoints"][key]
