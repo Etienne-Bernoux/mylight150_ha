@@ -428,7 +428,7 @@ class Mylight150Coordinator(DataUpdateCoordinator[dict[str, Any]]):
                     equipment_code = equipment.get("equipmentCode")
                     has_consumption = any(
                         link.get("rel") == "consumption"
-                        for link in equipment.get("links", [])
+                        for link in equipment.get("links") or []
                     )
                     if equipment_type and equipment_code and has_consumption:
                         self._equipment_codes[equipment_type] = equipment_code
@@ -492,25 +492,28 @@ class Mylight150Coordinator(DataUpdateCoordinator[dict[str, Any]]):
         current_year = dt_util.now().date().year
 
         # Close the days that are finished and not yet counted
-        await self._async_close_pending_mb_energy_persistent()
+        closed = await self._async_close_pending_mb_energy_persistent()
 
         # Retrieve current daily values
-        yearly_values = await self._async_get_mb_energy_year(current_year) or {}
+        yearly_values = await self._async_get_mb_energy_year(current_year)
+        complete = closed and yearly_values is not None
 
         total: dict[str, Any] = {}
         for key in ENERGY_TOTAL_MB_KEYS:
+            last_known = (self.data or {}).get(key)
+            if not complete and last_known is None:
+                continue
             new_value = self._totals.get(key) + _safe_get(
                 yearly_values, key, default=0.0
             )
             # The API sometimes lowers a value: never display a decrease
-            last_known = (self.data or {}).get(key, 0.0) or 0.0
-            total[key] = max(new_value, last_known)
+            total[key] = max(new_value, last_known or 0.0)
 
         _LOGGER.debug("Total energies data retrieved: %s", total)
         return total
 
     # Close the days that are finished and not yet counted in the MySmartBattery persistent counters
-    async def _async_close_pending_mb_energy_persistent(self) -> None:
+    async def _async_close_pending_mb_energy_persistent(self) -> bool:
         """Add to the counters every finished day that is not counted yet."""
         last_year = dt_util.now().date().year - 1
         last_closed = self._totals.last_closed_year_mb_energies
@@ -521,7 +524,7 @@ class Mylight150Coordinator(DataUpdateCoordinator[dict[str, Any]]):
             )
             self._totals.last_closed_year_mb_energies = last_year
             await self._totals.async_save()
-            return
+            return True
 
         if last_closed >= last_year:
             _LOGGER.debug(
@@ -529,17 +532,18 @@ class Mylight150Coordinator(DataUpdateCoordinator[dict[str, Any]]):
                 last_closed,
                 last_year,
             )
-            return
+            return True
 
         # Fetch and add the last year data to the persistent counters
         values = await self._async_get_mb_energy_year(last_year)
         if values is None:
             _LOGGER.warning("Energies of %s not available, will retry.", last_year)
-            return
+            return False
         self._totals.append_values(values, ENERGY_TOTAL_MB_KEYS)
         self._totals.last_closed_year_mb_energies = last_year
         await self._totals.async_save()
         _LOGGER.debug("Year %s added to the persistent counters: %s", last_year, values)
+        return True
 
     # Fetch MyBattery energy production and consumption data for a given date
     async def _async_get_mb_energy_year(self, year: int) -> dict[str, float] | None:
@@ -640,25 +644,28 @@ class Mylight150Coordinator(DataUpdateCoordinator[dict[str, Any]]):
     async def _async_update_msb_energy_data(self) -> dict[str, Any]:
         """Return the energy totals to display."""
         # Close the days that are finished and not yet counted
-        await self._async_close_pending_msb_energy_persistent()
+        closed = await self._async_close_pending_msb_energy_persistent()
 
         # Retrieve current daily values
-        today_values = await self._async_get_msb_energy_day(dt_util.now().date()) or {}
+        today_values = await self._async_get_msb_energy_day(dt_util.now().date())
+        complete = closed and today_values is not None
 
         total: dict[str, Any] = {}
         for key in ENERGY_TOTAL_MSB_KEYS:
+            last_known = (self.data or {}).get(key)
+            if not complete and last_known is None:
+                continue
             new_value = self._totals.get(key) + _safe_get(
                 today_values, key, default=0.0
             )
             # The API sometimes lowers a value: never display a decrease
-            last_known = (self.data or {}).get(key, 0.0) or 0.0
-            total[key] = max(new_value, last_known)
+            total[key] = max(new_value, last_known or 0.0)
 
         _LOGGER.debug("Total energies data retrieved: %s", total)
         return total
 
     # Close the days that are finished and not yet counted in the MySmartBattery persistent counters
-    async def _async_close_pending_msb_energy_persistent(self) -> None:
+    async def _async_close_pending_msb_energy_persistent(self) -> bool:
         """Add to the counters every finished day that is not counted yet."""
         yesterday = dt_util.now().date() - timedelta(days=1)
         last_closed = self._totals.last_closed_day_msb_energies
@@ -667,7 +674,7 @@ class Mylight150Coordinator(DataUpdateCoordinator[dict[str, Any]]):
             # First run with this version, start from here
             self._totals.last_closed_day_msb_energies = yesterday
             await self._totals.async_save()
-            return
+            return True
 
         first = last_closed + timedelta(days=1)
         oldest_allowed = yesterday - timedelta(days=MAX_CATCHUP_DAYS - 1)
@@ -682,25 +689,28 @@ class Mylight150Coordinator(DataUpdateCoordinator[dict[str, Any]]):
 
         day = first
         while day <= yesterday:
-            values = await self._async_get_msb_energy_day(day)
+            values = await self._async_get_msb_energy_day(day, closing=True)
             if values is None:
                 # Do not skip the day: nothing is counted, retry at next refresh
                 _LOGGER.warning("Energies of %s not available, will retry.", day)
-                return
+                return False
             self._totals.append_values(values, ENERGY_TOTAL_MSB_KEYS)
             self._totals.last_closed_day_msb_energies = day
             await self._totals.async_save()
             _LOGGER.debug("Day %s added to the persistent counters: %s", day, values)
             day += timedelta(days=1)
+        return True
 
     # Fetch MySmartBattery energy production and consumption data for a given date
-    async def _async_get_msb_energy_day(self, start: date) -> dict[str, float] | None:
+    async def _async_get_msb_energy_day(
+        self, start: date, closing: bool = False
+    ) -> dict[str, float] | None:
         """Production + consumption for a period, or None if either call failed."""
         production = await self._async_get_msb_energy_production_days(start.isoformat())
         if production is None:
             return None
         consumption = await self._async_get_msb_energy_consumption_days(
-            start.isoformat()
+            start.isoformat(), closing
         )
         if consumption is None:
             return None
@@ -721,10 +731,9 @@ class Mylight150Coordinator(DataUpdateCoordinator[dict[str, Any]]):
             return 0.0
 
         data = await self._async_fetch(endpoint, "energy production data")
-        if data is None:
+        breakdown = _safe_get(data, "breakdown")
+        if not isinstance(breakdown, dict) or not breakdown:
             return None
-
-        breakdown = data.get("breakdown") or {}
 
         return {
             CONF_ENERGY_PROD_FROM_SOLAR: breakdown.get("total") or 0.0,
@@ -735,7 +744,7 @@ class Mylight150Coordinator(DataUpdateCoordinator[dict[str, Any]]):
 
     # Fetch MySmartBattery energy consumption data for a given date and number of days
     async def _async_get_msb_energy_consumption_days(
-        self, start_date: str, days_nr: int = 1
+        self, start_date: str, closing: bool = False, days_nr: int = 1
     ) -> dict | None:
         """Fetch consumption data from the requested date and number of days."""
         endpoint = f"/v3/consumption?aggregation=Days&count={days_nr}&date={start_date}"
@@ -748,10 +757,9 @@ class Mylight150Coordinator(DataUpdateCoordinator[dict[str, Any]]):
             return 0.0
 
         data = await self._async_fetch(endpoint, "energy consumption data")
-        if data is None:
+        breakdown = _safe_get(data, "breakdown")
+        if not isinstance(breakdown, dict) or not breakdown:
             return None
-
-        breakdown = data.get("breakdown") or {}
 
         parsed: dict[str, Any] = {
             CONF_ENERGY_CONSUMPTION: _safe_get(
@@ -775,18 +783,15 @@ class Mylight150Coordinator(DataUpdateCoordinator[dict[str, Any]]):
                         breakdown, "equipments", "energies", default=[]
                     )
                 )
-                energy = (
-                    None
-                    if listed
-                    else await self._async_get_equipment_energy_day(
-                        equipment_type, start_date
-                    )
+                if listed:
+                    parsed[key] = _src(breakdown, "equipments", equipment_type)
+                    continue
+                energy = await self._async_get_equipment_energy_day(
+                    equipment_type, start_date
                 )
-                parsed[key] = (
-                    energy
-                    if energy is not None
-                    else _src(breakdown, "equipments", equipment_type)
-                )
+                if energy is None and closing:
+                    return None
+                parsed[key] = energy or 0.0
 
         return parsed
 
@@ -794,10 +799,10 @@ class Mylight150Coordinator(DataUpdateCoordinator[dict[str, Any]]):
     async def _async_get_equipment_energy_day(
         self, equipment_type: str, day: str
     ) -> float | None:
-        """Energy of the equipment for the day, or None if not available."""
+        """Energy of the equipment for the day, or None if the API call failed."""
         equipment_code = self._equipment_codes.get(equipment_type)
         if not equipment_code:
-            return None
+            return 0.0
 
         # Daily aggregation is refused by the API: read the week holding the day
         data = await self._async_fetch(
@@ -809,8 +814,8 @@ class Mylight150Coordinator(DataUpdateCoordinator[dict[str, Any]]):
 
         for item in _safe_get(data, "breakdown", "series", default=[]) or []:
             if item.get("date") == day:
-                return _safe_get(item, "value", "total", "energy", default=None)
-        return None
+                return _safe_get(item, "value", "total", "energy", default=0.0)
+        return 0.0
 
     # Fetch instant data of all equipments (evCharger, waterHeater, heatPump)
     async def _async_update_equipment_data(self) -> dict[str, Any]:

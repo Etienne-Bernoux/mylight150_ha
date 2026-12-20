@@ -27,6 +27,23 @@ Feature: Equipments driven by MySmartPilot
     When the integration is set up
     Then the sensor "energy_option_waterheater" is 0
 
+  Scenario: A day is not closed while the equipment endpoint is down
+    Given a water heater "waterHeater03" in mode "eco"
+    And the counters were last closed on 2026-12-16
+    And the API fails on "/v3/consumption/waterHeater03"
+    And it is 2026-12-18 10:00 in France
+    When the integration is set up
+    Then the counters are closed up to 2026-12-16
+
+  Scenario: An equipment without links uses the global report
+    Given the API answers "/v3/equipments" with:
+      """
+      {"equipments": [{"equipmentType": "waterHeater", "equipmentCode": "waterHeater03", "links": null}]}
+      """
+    And the global report gives 4.5 kWh to the water heater
+    When the integration is set up
+    Then the sensor "energy_option_waterheater" is 4.5
+
   Scenario: An equipment without consumption link uses the global report
     Given a water heater "waterHeater03" without consumption link
     And the global report gives 4.5 kWh to the water heater
