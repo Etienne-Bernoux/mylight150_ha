@@ -21,8 +21,9 @@ scenarios("features/pricing.feature", "features/equipments.feature")
 @given("the contract has peak and off-peak hours:")
 def _schedule(fake_api: FakeApi, datatable: list[list[str]]) -> None:
     header, *rows = datatable
-    fake_api.responses["/v3/contract/energy-schedule"] = {
-        "breakdown": [dict(zip(header, row, strict=True)) for row in rows]
+    fake_api.responses["/v3/contract/energy-pricing"] = {
+        "current": "hphc",
+        "schedule": {"periods": [dict(zip(header, row, strict=True)) for row in rows]},
     }
     fake_api.responses["/v3/contract"] = {
         "subscriptionPrices": {
@@ -33,9 +34,27 @@ def _schedule(fake_api: FakeApi, datatable: list[list[str]]) -> None:
     }
 
 
+@given(parsers.parse("from {start} to {end} the contract has peak and off-peak hours:"))
+def _season(
+    fake_api: FakeApi, start: str, end: str, datatable: list[list[str]]
+) -> None:
+    header, *rows = datatable
+    schedule = fake_api.responses["/v3/contract/energy-pricing"]["schedule"]
+    schedule.setdefault("seasons", []).append(
+        {
+            "start": start,
+            "end": end,
+            "periods": [dict(zip(header, row, strict=True)) for row in rows],
+        }
+    )
+
+
 @given("the contract has no schedule")
 def _no_schedule(fake_api: FakeApi) -> None:
-    fake_api.responses["/v3/contract/energy-schedule"] = {"breakdown": []}
+    fake_api.responses["/v3/contract/energy-pricing"] = {
+        "current": "hphc",
+        "schedule": None,
+    }
 
 
 @when("a minute passes")

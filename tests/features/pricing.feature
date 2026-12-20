@@ -36,6 +36,20 @@ Feature: Electricity pricing
     When the integration is set up
     Then the sensor "pricing_mode" shows "peak"
 
+  Scenario Outline: A season replaces the default hours
+    Given from 2026-11-01 to 2027-03-31 the contract has peak and off-peak hours:
+      | start | end   | type    |
+      | 12h00 | 14h00 | offpeak |
+      | 14h00 | 12h00 | peak    |
+    And it is <day> 12:30 in France
+    When the integration is set up
+    Then the sensor "pricing_mode" shows "<mode>"
+
+    Examples:
+      | day        | mode    |
+      | 2026-12-18 | offpeak |
+      | 2026-10-15 | peak    |
+
   Scenario: Without schedule the peak price applies
     Given the contract has no schedule
     When the integration is set up

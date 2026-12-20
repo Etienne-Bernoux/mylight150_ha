@@ -114,7 +114,8 @@ class Mylight150Coordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._last_refresh_date: date | None = None
         # Long term persistency: cumulative counters + closed periods bookkeeping
         self._totals = PersistentTotals(hass, entry.entry_id)
-        self.hphc_schedule: list[dict] = []
+        self._schedule_seasons: list[tuple[date, date, list[dict]]] = []
+        self._schedule_default_periods: list[dict] = []
         self._pricing_data: dict[str, Any] = {}
         self._options_loaded: bool = False
         self._has_encore: bool = False  # Encore
@@ -325,18 +326,51 @@ class Mylight150Coordinator(DataUpdateCoordinator[dict[str, Any]]):
 
         # Update schedule data
         _LOGGER.debug("Updating schedule data...")
-        data = await self._async_fetch("/v3/contract/energy-schedule", "schedule data")
+        data = await self._async_fetch("/v3/contract/energy-pricing", "schedule data")
         if data is None:
             return parsed
 
         try:
-            self.hphc_schedule = data.get("breakdown", [])
-            _LOGGER.debug("peak/offpeak schedule loaded: %s", self.hphc_schedule)
-        except (AttributeError, TypeError) as err:
+            self._load_schedule(_safe_get(data, "schedule", default={}))
+            _LOGGER.debug("peak/offpeak periods of today: %s", self.hphc_schedule)
+        except (AttributeError, KeyError, TypeError, ValueError) as err:
             _LOGGER.warning("Error while retrieving pricing schedule.")
             _LOGGER.debug("Error while retrieving pricing schedule: %s", err)
 
         return parsed
+
+    # Peak/offpeak schedule periods
+    def _load_schedule(self, schedule: dict[str, Any]) -> None:
+        """Store seasons (in case of error) and default periods."""
+        seasons: list[tuple[date, date, list[dict]]] = []
+        for season in schedule.get("seasons") or []:
+            periods = season.get("periods")
+            if not periods:
+                continue
+            seasons.append(
+                (
+                    date.fromisoformat(season["start"]),
+                    date.fromisoformat(season["end"]),
+                    periods,
+                )
+            )
+        default_periods = schedule.get("periods") or []
+        if not seasons and not default_periods:
+            raise ValueError("no period found in schedule")
+
+        # Store data locally
+        self._schedule_seasons = seasons
+        self._schedule_default_periods = default_periods
+
+    @property
+    def hphc_schedule(self) -> list[dict]:
+        """Return the peak/offpeak periods of the current season."""
+        today = dt_util.now().date()
+        for start, end, periods in self._schedule_seasons:
+            if start <= today <= end:
+                return periods
+        # No season matches today: fall back on the default periods
+        return self._schedule_default_periods
 
     # Update options data in coordinator and send usefull ones to binary sensors
     async def _async_update_options_data(self) -> dict[str, Any]:
@@ -382,7 +416,7 @@ class Mylight150Coordinator(DataUpdateCoordinator[dict[str, Any]]):
             if data is None:
                 self._options_loaded = False
             else:
-                equipments = data.get("equipments", [])
+                equipments = data.get("equipments") or []
 
                 self._has_evcharger = False
                 self._has_heatpump = False
@@ -681,7 +715,7 @@ class Mylight150Coordinator(DataUpdateCoordinator[dict[str, Any]]):
 
         def _dest(breakdown: dict, type_name: str) -> float:
             """Extract energy value from production destination list."""
-            for item in breakdown.get("destination", []):
+            for item in breakdown.get("destination") or []:
                 if item.get("type") == type_name:
                     return _safe_get(item, "measure", "energy", default=0.0)
             return 0.0
@@ -690,10 +724,10 @@ class Mylight150Coordinator(DataUpdateCoordinator[dict[str, Any]]):
         if data is None:
             return None
 
-        breakdown = data.get("breakdown", {})
+        breakdown = data.get("breakdown") or {}
 
         return {
-            CONF_ENERGY_PROD_FROM_SOLAR: breakdown.get("total", 0.0),
+            CONF_ENERGY_PROD_FROM_SOLAR: breakdown.get("total") or 0.0,
             CONF_ENERGY_CONSO_FROM_SOLAR: _dest(breakdown, "selfConsumption"),
             CONF_ENERGY_PROD_TO_MSB: _dest(breakdown, "virtualBattery"),
             CONF_ENERGY_PROD_TO_GRID: _dest(breakdown, "injection"),
@@ -717,7 +751,7 @@ class Mylight150Coordinator(DataUpdateCoordinator[dict[str, Any]]):
         if data is None:
             return None
 
-        breakdown = data.get("breakdown", {})
+        breakdown = data.get("breakdown") or {}
 
         parsed: dict[str, Any] = {
             CONF_ENERGY_CONSUMPTION: _safe_get(
@@ -786,7 +820,7 @@ class Mylight150Coordinator(DataUpdateCoordinator[dict[str, Any]]):
         if data is None:
             return {}
 
-        equipments = data.get("equipments", [])
+        equipments = data.get("equipments") or []
 
         # Initialize equipment data for all known types (evCharger, waterHeater, heatPump)
         parsed: dict[str, Any] = {

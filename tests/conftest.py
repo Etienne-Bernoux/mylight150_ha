@@ -79,7 +79,7 @@ def msb_account(api: FakeApi) -> None:
     """Fill the fake API with a MySmartBattery account."""
     api.responses.update(
         {
-            "/v3/contract/energy-schedule": {"breakdown": []},
+            "/v3/contract/energy-pricing": {"current": "base", "schedule": None},
             "/v3/contract/options": {"msb": {}},
             "/v3/contract": {
                 "subscriptionPrices": {
@@ -103,7 +103,7 @@ def mb_account(api: FakeApi) -> None:
     """Fill the fake API with a MyBattery account."""
     api.responses.update(
         {
-            "/v3/contract/energy-schedule": {"breakdown": []},
+            "/v3/contract/energy-pricing": {"current": "base", "schedule": None},
             "/v3/contract/options": {"mb": {}},
             "/v3/contract": {
                 "subscriptionPrices": {
