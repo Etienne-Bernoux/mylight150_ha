@@ -34,9 +34,7 @@ def _schedule(fake_api: FakeApi, datatable: list[list[str]]) -> None:
     }
 
 
-@given(
-    parsers.parse("from {start} to {end} the contract has peak and off-peak hours:")
-)
+@given(parsers.parse("from {start} to {end} the contract has peak and off-peak hours:"))
 def _season(
     fake_api: FakeApi, start: str, end: str, datatable: list[list[str]]
 ) -> None:
