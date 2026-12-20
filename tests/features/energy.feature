@@ -45,6 +45,37 @@ Feature: Long-term energy counters
     When the integration is set up
     Then the counters are closed up to 2026-12-16
 
+  Scenario: A day the API answers without figures is retried later
+    Given a MySmartBattery account
+    And the counters were last closed on 2026-12-16
+    And the API answers "/v3/production?aggregation=Days&count=1&date=2026-12-17" with:
+      """
+      {"breakdown": null}
+      """
+    And it is 2026-12-18 10:00 in France
+    When the integration is set up
+    Then the counters are closed up to 2026-12-16
+
+  Scenario Outline: A restart with an incomplete count shows no energy until the API answers
+    Given a MySmartBattery account
+    And the counters hold 5000.0 kWh of solar production up to 2026-12-16
+    And the API fails on "<endpoint>"
+    And it is 2026-12-18 10:00 in France
+    When the integration is set up
+    Then the sensor "energy_prod_from_solar" shows "unknown"
+
+    Examples:
+      | endpoint                                                 |
+      | /v3/consumption?aggregation=Days&count=1&date=2026-12-18 |
+      | /v3/production?aggregation=Days&count=1&date=2026-12-17  |
+
+  Scenario: A restart with the yearly MyBattery figures unavailable shows no energy
+    Given a MyBattery account
+    And the API fails on "/v3/mb/dso/consumption/history?year=2026"
+    And it is 2026-12-18 10:00 in France
+    When the integration is set up
+    Then the sensor "mb_energy_conso_from_grid" shows "unknown"
+
   Scenario: A value lowered by the API is not displayed
     Given a MySmartBattery account
     And the integration is set up

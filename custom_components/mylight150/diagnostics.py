@@ -23,10 +23,24 @@ TO_REDACT = {
     "contractNumber",
     CONF_PASSWORD,
     CONF_USERNAME,
+    "email",
     "entry_id",
+    "firstName",
+    "iban",
+    "lastName",
+    "latitude",
+    "longitude",
+    "mobilePhone",
+    "pdl",
+    "phone",
+    "phoneNumber",
+    "prm",
     "refresh_token",
+    "serialNumber",
     "title",
 }
+
+INSTALLATION_PATH = re.compile(r"/installations/([^/?#\s\"']+)")
 
 # List of endpoints to call for diagnostics. Each tuple contains a key and the endpoint path.
 DIAGNOSTIC_ENDPOINTS: list[tuple[str, str]] = [
@@ -153,6 +167,10 @@ async def async_get_config_entry_diagnostics(
             "api_endpoints": await _async_fetch_diagnostic_endpoints(coordinator),
         }
     )
+
+    # Hide the installation code (still needed by the API, only masked here)
+    for code in _installation_codes(data):
+        data = _redact_text(data, code)
     _LOGGER.info("Diagnostic data collection completed.")
     return data
 
@@ -175,30 +193,22 @@ async def _async_fetch_diagnostic_endpoints(
         except Exception as err:  # noqa: BLE001
             results[key] = {"error": str(err)}
             message = str(err)
-            if code := _extract_installation_code(results):
+            for code in _installation_codes(results) | _installation_codes(message):
                 message = _redact_text(message, code)
             _LOGGER.debug("Error on requesting %s: %s", key, message)
 
-    results = async_redact_data(results, TO_REDACT)
-
-    # Hide the installation code (still needed by the API, only masked here)
-    if code := _extract_installation_code(results):
-        results = _redact_text(results, code)
-    return results
+    return async_redact_data(results, TO_REDACT)
 
 
-def _extract_installation_code(endpoints: dict[str, Any]) -> str | None:
-    """Find the installation code in the rel=installation link of /v2."""
-    v2 = endpoints.get("v2")
-    links = v2.get("links") if isinstance(v2, dict) else None
-    if not isinstance(links, list):
-        return None
-    for link in links:
-        if isinstance(link, dict) and link.get("rel") == "installation":
-            match = re.search(r"/installations/([^/?#]+)$", str(link.get("href", "")))
-            if match:
-                return match.group(1)
-    return None
+def _installation_codes(obj: Any) -> set[str]:
+    """Every installation code found in an /installations/<code> path."""
+    if isinstance(obj, str):
+        return set(INSTALLATION_PATH.findall(obj)) - {REDACTED}
+    if isinstance(obj, dict):
+        return set().union(*map(_installation_codes, [*obj.keys(), *obj.values()]))
+    if isinstance(obj, list):
+        return set().union(*map(_installation_codes, obj))
+    return set()
 
 
 def _redact_text(obj: Any, text: str) -> Any:

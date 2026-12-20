@@ -27,6 +27,7 @@ from custom_components.mylight150.utils.api import (
     Mylight150ApiError,
     Mylight150AuthError,
 )
+from custom_components.mylight150.utils.persistence import STORAGE_KEY
 
 TIME_ZONE = "Europe/Paris"
 TOKENS = ".storage/mylight150_tokens_{}"
@@ -285,6 +286,23 @@ def _called(fake_api: FakeApi, endpoint: str) -> None:
 @then(parsers.parse('the API was not called on "{prefix}"'))
 def _not_called(fake_api: FakeApi, prefix: str) -> None:
     assert not [call for call in fake_api.calls if call.startswith(prefix)]
+
+
+def _past_energies(hass_storage: dict[str, Any]) -> dict[str, Any]:
+    return hass_storage.setdefault(
+        STORAGE_KEY,
+        {"version": 1, "minor_version": 1, "key": STORAGE_KEY, "data": {}},
+    )["data"]
+
+
+@given(parsers.parse("the counters were last closed on {day}"))
+def _last_closed_day(hass_storage: dict[str, Any], day: str) -> None:
+    _past_energies(hass_storage)["_last_closed_day_msb_energies"] = day
+
+
+@then(parsers.parse("the counters are closed up to {day}"))
+def _closed_up_to(hass_storage: dict[str, Any], day: str) -> None:
+    assert _past_energies(hass_storage)["_last_closed_day_msb_energies"] == day
 
 
 @given("the integration has saved tokens")

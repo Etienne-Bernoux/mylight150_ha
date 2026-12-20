@@ -8,7 +8,10 @@ from typing import Any
 from homeassistant.core import HomeAssistant
 from pytest_bdd import given, parsers, scenarios, then, when
 
-from custom_components.mylight150.const import CONF_ENERGY_CONSUMPTION
+from custom_components.mylight150.const import (
+    CONF_ENERGY_CONSUMPTION,
+    CONF_ENERGY_PROD_FROM_SOLAR,
+)
 from custom_components.mylight150.utils.persistence import (
     STORAGE_KEY,
     PersistentTotals,
@@ -39,14 +42,13 @@ def _production(fake_api: FakeApi, day: str, energy: float) -> None:
     }
 
 
-@given(parsers.parse("the counters were last closed on {day}"))
-def _last_closed_day(hass_storage: dict[str, Any], config_entry, day: str) -> None:
-    _entry_store(hass_storage, config_entry)[LAST_DAY] = day
-
-
-@then(parsers.parse("the counters are closed up to {day}"))
-def _closed_up_to(hass_storage: dict[str, Any], config_entry, day: str) -> None:
-    assert _entry_store(hass_storage, config_entry)[LAST_DAY] == day
+@given(
+    parsers.parse("the counters hold {energy:g} kWh of solar production up to {day}")
+)
+def _counters_hold(hass_storage: dict[str, Any], energy: float, day: str) -> None:
+    store = _store(hass_storage, STORAGE_KEY)
+    store[CONF_ENERGY_PROD_FROM_SOLAR] = energy
+    store[LAST_DAY] = day
 
 
 @given(parsers.parse("the yearly counters were last closed in {year:d}"))
