@@ -1,3 +1,4 @@
 pytest-homeassistant-custom-component
 pytest-bdd
 requests-mock
+habluetooth<10
